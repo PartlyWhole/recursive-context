@@ -1,5 +1,6 @@
 """Run the worked example end-to-end against the fixture and print the intake reduction.
-With a live `claude` on PATH this exercises real map-reduce; otherwise pass --fake."""
+Requires a live `claude` on PATH, logged in on a Pro/Max subscription.
+The fake-executor path (for CI) is covered by tests/test_bench.py."""
 import json, sys
 from rlm_query.cli import main
 
