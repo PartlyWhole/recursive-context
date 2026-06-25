@@ -5,5 +5,5 @@ description = "Portable RLM map-reduce helper (pure-Python) — Superpowers comp
 requires-python = ">=3.11"
 
 [tool.pytest.ini_options]
-pythonpath = ["skill/scripts"]
+pythonpath = ["skill/skills/recursive-context/scripts"]
 testpaths = ["tests"]

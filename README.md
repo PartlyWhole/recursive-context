@@ -17,10 +17,10 @@ install the `recursive-context` plugin (project-local; no global-settings edit).
 
 ## Worked example
 ```bash
-PYTHONPATH=skill/scripts python -m rlm_query measure "tests/fixtures/corpus_large/*.py" --threshold-tokens 50000
+PYTHONPATH=skill/skills/recursive-context/scripts python3 -m rlm_query measure "tests/fixtures/corpus_large/*.py" --threshold-tokens 50000
 # → {"fired": true, ...}  (the fixture exceeds the threshold)
 
-PYTHONPATH=skill/scripts python bench/bench_token_intake.py
+PYTHONPATH=skill/skills/recursive-context/scripts python3 bench/bench_token_intake.py
 # → a small answer + tokens_saved_est, with the corpus never entering the orchestrator's context
 ```
 
