@@ -1,0 +1,9 @@
+[project]
+name = "recursive-context"
+version = "0.1.0"
+description = "Portable RLM map-reduce helper (pure-Python) — Superpowers companion"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+pythonpath = ["skill/scripts"]
+testpaths = ["tests"]
