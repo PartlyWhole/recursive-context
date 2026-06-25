@@ -40,6 +40,9 @@ def main(argv=None, *, _executor_factory=lambda cfg: SubprocessExecutor(cfg)) ->
     # cmd == "run"
     if not verdict["fired"]:
         verdict["action"] = "read_directly"
+        # Fix 7: journal the near-threshold no-fire decision for calibration
+        if args.journal:
+            journal_mod.append(verdict, args.journal)
         print(json.dumps(verdict, sort_keys=True))
         return 0
 
@@ -49,13 +52,26 @@ def main(argv=None, *, _executor_factory=lambda cfg: SubprocessExecutor(cfg)) ->
     plan = build_plan(selected, args.question, cfg)
     result = _executor_factory(cfg).execute(plan)
 
-    answer_tokens = len(result.answer) // cfg.chars_per_token
+    # Fix 5: use real output_tokens when the executor provides them
+    answer_tokens = result.usage.get("output_tokens") or (len(result.answer) // cfg.chars_per_token)
+    # Fix 4: include coverage_note and had_errors in the journaled record
     record = {**verdict, "chunk_count": len(chunks), "prepass_survivors": len(selected),
               "fanout_count": len(plan.map_tasks), "orchestrator_tokens_in": answer_tokens,
-              "tokens_saved_est": verdict["corpus_tokens_est"] - answer_tokens}
+              "tokens_saved_est": verdict["corpus_tokens_est"] - answer_tokens,
+              "coverage_note": result.coverage_note,
+              "had_errors": bool("errored" in result.coverage_note.lower())}
     if args.journal:
         journal_mod.append(record, args.journal)
-    out = {**record, "answer": result.answer, "citations": result.citations,
-           "coverage_note": result.coverage_note}
+    out = {**record, "answer": result.answer, "citations": result.citations}
     print(json.dumps(out, sort_keys=True))
     return 0
+
+
+def run_cli(argv=None, **kwargs) -> int:
+    """Entry point that catches typed RlmErrors and prints a clean message to stderr."""
+    from .errors import RlmError
+    try:
+        return main(argv, **kwargs)
+    except RlmError as exc:
+        print(f"recursive-context: {exc}", file=sys.stderr)
+        return 1
