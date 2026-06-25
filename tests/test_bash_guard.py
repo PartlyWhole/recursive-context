@@ -1,3 +1,5 @@
+import io
+import json
 import pytest
 from rlm_query import bash_guard
 from rlm_query.bash_guard import is_allowed, DEFAULT_ALLOWLIST
@@ -96,3 +98,49 @@ def test_cd_tilde_denied():
 def test_newline_injection_denied():
     ok, _ = is_allowed("git log\nrm -rf .", corpus_root="/repo", allowlist=DEFAULT_ALLOWLIST)
     assert ok is False
+
+
+def _run_hook(command, corpus_root, allow=None):
+    argv = ["--corpus-root", corpus_root]
+    for prog in (allow or []):
+        argv += ["--allow", prog]
+    stdin = io.StringIO(json.dumps({"tool_input": {"command": command}}))
+    err = io.StringIO()
+    rc = bash_guard._main(argv=argv, stdin=stdin, stderr=err)
+    return rc, err.getvalue()
+
+def test_hook_allows_readonly_command():
+    rc, _ = _run_hook("git log --oneline", "/repo")
+    assert rc == 0
+
+def test_hook_denies_write_command_with_reason_on_stderr():
+    rc, err = _run_hook("rm -rf /", "/repo")
+    assert rc == 2
+    assert "deni" in err.lower() or "not allowed" in err.lower()
+
+def test_hook_denies_when_stdin_is_not_valid_json():
+    err = io.StringIO()
+    rc = bash_guard._main(argv=["--corpus-root", "/repo"],
+                          stdin=io.StringIO("not json"), stderr=err)
+    assert rc == 2
+    assert err.getvalue()
+
+def test_hook_denies_when_command_key_missing():
+    err = io.StringIO()
+    rc = bash_guard._main(argv=["--corpus-root", "/repo"],
+                          stdin=io.StringIO("{}"), stderr=err)
+    assert rc == 2
+    assert err.getvalue()
+
+def test_hook_honors_custom_allow_flags():
+    rc, _ = _run_hook("cat x", "/repo", allow=["ls"])   # cat not allowed
+    assert rc == 2
+    rc, _ = _run_hook("ls", "/repo", allow=["ls"])
+    assert rc == 0
+
+def test_hook_denies_when_command_is_not_a_string():
+    err = io.StringIO()
+    rc = bash_guard._main(argv=["--corpus-root", "/repo"],
+                          stdin=io.StringIO('{"tool_input": {"command": 42}}'), stderr=err)
+    assert rc == 2
+    assert err.getvalue()

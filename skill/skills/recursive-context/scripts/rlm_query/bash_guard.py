@@ -1,8 +1,10 @@
 """Read-only Bash command guard for the explore agent.
 
-Pure standard-library module exposing `is_allowed()` and `DEFAULT_ALLOWLIST`.
-Imports only the standard library and no other rlm_query module so it can later
-also run as a bare script.
+Runs as an importable module (`is_allowed`, `DEFAULT_ALLOWLIST`) and as a
+standalone PreToolUse hook (`python3 bash_guard.py --corpus-root <dir>`): reads
+the hook JSON on stdin, exits 0 to allow or 2 (reason on stderr) to deny.
+Imports only the standard library (and no other rlm_query module) so it runs as
+a bare script via --settings.
 """
 from __future__ import annotations
 import os
@@ -78,3 +80,34 @@ def _check_cd(path, corpus_root):
     if target_real == root_real or target_real.startswith(root_real + os.sep):
         return (True, "ok")
     return (False, f"cd escapes corpus root: {path}")
+
+
+def _main(argv=None, stdin=None, stderr=None):
+    import argparse
+    import json
+    import sys
+    stdin = stdin if stdin is not None else sys.stdin
+    stderr = stderr if stderr is not None else sys.stderr
+    parser = argparse.ArgumentParser(prog="bash_guard")
+    parser.add_argument("--corpus-root", required=True)
+    parser.add_argument("--allow", action="append", default=None)
+    args = parser.parse_args(argv)
+    # --allow completely REPLACES DEFAULT_ALLOWLIST (it is not additive).
+    allowlist = tuple(args.allow) if args.allow else DEFAULT_ALLOWLIST
+    try:
+        payload = json.loads(stdin.read())
+        command = payload["tool_input"]["command"]
+        if not isinstance(command, str):
+            raise TypeError("command is not a string")
+    except (ValueError, TypeError, KeyError):
+        stderr.write("bash_guard: could not read tool_input.command from hook input\n")
+        return 2
+    ok, reason = is_allowed(command, corpus_root=args.corpus_root, allowlist=allowlist)
+    if ok:
+        return 0
+    stderr.write(f"bash_guard denied: {reason}\n")
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(_main())
