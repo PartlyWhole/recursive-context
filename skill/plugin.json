@@ -1,0 +1,6 @@
+{
+  "name": "recursive-context",
+  "version": "0.1.0",
+  "description": "Portable RLM map-reduce helper — query corpora larger than your context window without ingesting them.",
+  "author": "PartlyWhole"
+}
