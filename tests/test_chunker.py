@@ -37,3 +37,32 @@ def test_window_split_indices_overlap_and_progress():
     wins = _window_split_indices(lines, 0, 4, budget_chars=25, overlap_lines=1)
     # windows of 2 lines, overlapping by 1: [0,2), [1,3), [2,4)
     assert wins == [(0, 2), (1, 3), (2, 4)]
+
+
+# --- Fix B: CRLF normalization ---
+def test_crlf_normalization_no_carriage_return_in_chunk_text():
+    text = "a\r\nb\r\nc"
+    chunks = chunk_file("a.py", text, content_type="code", budget_chars=1000, overlap_lines=1)
+    for c in chunks:
+        assert "\r" not in c.text, "chunk text must not contain carriage return"
+
+
+# --- Fix C: trailing-newline end_line off-by-one ---
+def test_trailing_newline_end_line_is_not_inflated():
+    text = "a\nb\n"
+    chunks = chunk_file("a.py", text, content_type="code", budget_chars=1000, overlap_lines=1)
+    assert len(chunks) == 1
+    assert chunks[0].end_line == 2, "trailing newline must not inflate end_line to 3"
+
+
+# --- Fix A: oversized single line hard-split ---
+def test_oversized_single_line_is_hard_split():
+    line = "x" * 100
+    text = line           # single line, no newline
+    chunks = chunk_file("a.py", text, content_type="code", budget_chars=10, overlap_lines=0)
+    assert len(chunks) == 10
+    for c in chunks:
+        assert len(c.text) <= 10
+        assert c.start_line == 1
+        assert c.end_line == 1
+    assert "".join(c.text for c in chunks) == line

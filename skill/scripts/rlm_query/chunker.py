@@ -66,7 +66,14 @@ def _window_split_indices(lines, s, e, budget_chars, overlap_lines):
 def chunk_file(path, text, *, content_type, budget_chars, overlap_lines):
     if text == "":
         return []
-    lines = text.split("\n")
+    # Fix B: strip trailing \r from each line so CRLF files are handled cleanly.
+    lines = [ln.rstrip("\r") for ln in text.split("\n")]
+    # Fix C: a file ending with \n produces a spurious trailing empty element;
+    # drop it so end_line is not inflated by 1.
+    if lines and lines[-1] == "":
+        lines = lines[:-1]
+    if not lines:
+        return []
     groups: list[tuple[int, int]] = []
     cur_s = cur_e = None
     cur_len = 0
@@ -86,9 +93,27 @@ def chunk_file(path, text, *, content_type, budget_chars, overlap_lines):
             cur_s, cur_e, cur_len = s, e, ulen
     if cur_s is not None:
         groups.append((cur_s, cur_e))
-    return [
-        Chunk(chunk_id=f"{path}#{i:04d}", path=path,
-              start_line=s + 1, end_line=e, text="\n".join(lines[s:e]),
-              content_type=content_type)
-        for i, (s, e) in enumerate(groups)
-    ]
+    # Fix A: expand groups that are a single oversized line into character slices.
+    chunks = []
+    i = 0
+    for (s, e) in groups:
+        if e - s == 1:
+            line_text = lines[s]
+            line_no = s + 1     # 1-indexed
+            if len(line_text) > budget_chars:
+                for offset in range(0, len(line_text), budget_chars):
+                    slice_text = line_text[offset:offset + budget_chars]
+                    chunks.append(Chunk(
+                        chunk_id=f"{path}#{i:04d}", path=path,
+                        start_line=line_no, end_line=line_no,
+                        text=slice_text, content_type=content_type,
+                    ))
+                    i += 1
+                continue
+        chunks.append(Chunk(
+            chunk_id=f"{path}#{i:04d}", path=path,
+            start_line=s + 1, end_line=e, text="\n".join(lines[s:e]),
+            content_type=content_type,
+        ))
+        i += 1
+    return chunks
