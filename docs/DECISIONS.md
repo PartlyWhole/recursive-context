@@ -131,12 +131,31 @@ threshold is exactly the dial that adapts the tool to context capacity.
 - Errors are asymmetric (too-high → silent rot; too-low → visible overhead); the default leans slightly toward
   firing, matching the anti-rot mission.
 
+### D4 — Packaging granularity: its own plugin entry in the fork's marketplace
+**Decision.** recursive-context ships as **its own plugin** listed in the `PartlyWhole/superpowers` fork's
+`marketplace.json` (a distinct `plugin.json`), enable/disable **independently** of Superpowers core, with its own
+version. Development lives in the standalone `recursive-context` repo; the packaged skill + helper are synced into
+the fork for release.
+**Context.** The fork's marketplace can list multiple plugins; "enabling a plugin enables all its skills" is
+per-plugin. Bundling into the Superpowers plugin would force recursive-context on every Superpowers user and weld
+its versioning to Superpowers'.
+**Options considered.**
+- *Bundled skill inside the Superpowers plugin* — simplest, one plugin, but force-enabled for all + coupled versioning. (rejected)
+- *Own plugin entry in the fork's marketplace* — independent opt-in + versioning; slightly more manifest setup. **(CHOSEN.)**
+**Rationale.** Independent opt-in matches the project's identity (a generic, portable companion that drops into a
+project without inheriting baggage) and keeps a threshold-gated tool from being force-enabled on every Superpowers user.
+**Consequences.**
+- Two-repo flow: dev in `recursive-context`, release-sync into the fork (`skills/recursive-context/` + `plugin.json`
+  + marketplace entry). The sync mechanism is a planning/impl detail.
+- Install UX: a downstream project adds the fork marketplace and installs the `recursive-context` plugin
+  specifically (project-local opt-in).
+
 ---
 
 ## Settled defaults / folding-in (low-contention; from grounded research)
 - **Install / packaging (Q9):** ship as a skill dir — `skills/recursive-context/SKILL.md` + `scripts/*.py`
   (python3 shebang, no deps) — inside the `PartlyWhole/superpowers` fork manifest. Auto-discovered, project-local
-  opt-in, no global-settings edit. (Packaging *granularity* is an OPEN fork — see below.)
+  opt-in, no global-settings edit. (Packaging *granularity* → **D4**: its own plugin entry in the fork's marketplace.)
 - **Schemas (Q5):** map-output `{chunk_id, relevant: bool, findings: [{claim, evidence_span}]}`; reduce-output
   `{answer, citations: [{chunk_id, span}], coverage_note}`. Via `claude -p` the schema is enforced by
   instruct-emit-JSON + validate + retry (CLI `-p` cannot *force* a tool call), not hard tool-forcing.
@@ -183,10 +202,12 @@ dated rationale, so the history (and *why* each value moved) is durable and vers
 
 ## Open / queued forks
 - ✅ **Fork 3 — Threshold enforcement (Q4):** RESOLVED → **D3** (mechanical ~50k-token corpus byte-gate; provisional + tracked via Calibration).
-- **Fork 4 — Packaging granularity:** its own marketplace plugin (enable/disable independently) vs a skill bundled
-  into the Superpowers plugin (enabling Superpowers enables it). *[next]*
+- ✅ **Fork 4 — Packaging granularity:** RESOLVED → **D4** (own plugin entry in the fork's marketplace; independent enable/disable).
+
+**All brainstorm forks + the 10 open questions are resolved.** Remaining items are planning-level details, not forks:
 - Map/reduce prompt + schema details (Q5) — refine during planning.
 - Pre-pass selection policy (keyword vs always-map-all; relevance scoring) — refine during planning.
+- Worked-example corpus choice — must exceed the ~50k threshold (e.g. a multi-file subsystem); decide in the spec.
 
 ---
 
