@@ -10,5 +10,11 @@ class AuthError(RlmError):
 class BadModelOutput(RlmError):
     """The model returned output that could not be parsed/validated."""
 
+class TransientModelError(RlmError):
+    """Retryable model-call failure (timeout, rate limit, overload)."""
+
+class ModelCallError(RlmError):
+    """`claude -p` exited non-zero for a non-auth, non-transient reason."""
+
 class MapFailed(RlmError):
     """A map call failed after retries."""

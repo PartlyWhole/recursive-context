@@ -1,8 +1,8 @@
 from __future__ import annotations
 import json, os, shutil, subprocess
-from .errors import ClaudeNotFound, BadModelOutput
+from .errors import ClaudeNotFound, BadModelOutput, AuthError, TransientModelError, ModelCallError
 
-# Vars that route Claude Code to METERED API billing — scrubbed to force subscription auth.
+# design §8 — keep in sync: Vars that route Claude Code to METERED API billing — scrubbed to force subscription auth.
 _BILLING_VARS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN",
                  "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY")
 
@@ -17,7 +17,7 @@ def build_argv(prompt: str, *, model: str, system_prompt: str, effort: str) -> l
     # NOTE: --bare is intentionally NEVER used (it falls back to API-key auth).
     # `effort` is carried for the executor's accounting; exact CLI effort flag is pinned
     # during integration — see plan Task 10 note.
-    return [
+    argv = [
         "claude", "-p", prompt,
         "--model", model,
         "--output-format", "json",
@@ -25,13 +25,26 @@ def build_argv(prompt: str, *, model: str, system_prompt: str, effort: str) -> l
         "--system-prompt", system_prompt,
         "--strict-mcp-config",
     ]
+    assert "--bare" not in argv, "--bare breaks subscription auth"
+    return argv
 
 def run_claude(prompt: str, *, model: str, system_prompt: str, effort: str,
                timeout: int, _runner=subprocess.run, _which=shutil.which) -> dict:
     if _which("claude") is None:
         raise ClaudeNotFound("the `claude` CLI is not on PATH")
     argv = build_argv(prompt, model=model, system_prompt=system_prompt, effort=effort)
-    proc = _runner(argv, env=_clean_env(), timeout=timeout)
+    try:
+        proc = _runner(argv, env=_clean_env(), timeout=timeout, capture_output=True, text=True)
+    except subprocess.TimeoutExpired as exc:
+        raise TransientModelError(f"claude -p timed out after {timeout}s") from exc
+    if proc.returncode != 0:
+        stderr = (proc.stderr or "").strip()
+        low = stderr.lower()
+        if any(m in low for m in ("authenticat", "unauthor", "401", "403", "log in", "login", "no api key", "invalid api key", "credit balance")):
+            raise AuthError(f"claude -p auth failure: {stderr}")
+        if any(m in low for m in ("rate limit", "429", "overloaded", "529", "temporarily", "timeout", "timed out")):
+            raise TransientModelError(f"claude -p transient failure: {stderr}")
+        raise ModelCallError(f"claude -p failed (exit {proc.returncode}): {stderr}")
     try:
         payload = json.loads(proc.stdout)
         return {"result": payload["result"], "usage": payload.get("usage", {})}
