@@ -19,17 +19,17 @@ The helper resolves the corpus from disk, splits it deterministically, runs per-
 Do NOT use inside a small, well-scoped execution task — those are already small.
 
 ## How to invoke
-Let `H="$CLAUDE_PLUGIN_ROOT/skill/scripts"` (the helper package lives there).
+Let `H="$CLAUDE_PLUGIN_ROOT/skills/recursive-context/scripts"` (the helper package lives there).
 
 1. **Gate (mechanical, always first):**
    ```bash
-   PYTHONPATH="$H" python -m rlm_query measure <globs> --root <dir>
+   PYTHONPATH="$H" python3 -m rlm_query measure <globs> --root <dir>
    ```
    If the JSON shows `"fired": false`, read the file(s) normally — the corpus is small enough.
 
 2. **Query (only when `fired` is true):**
    ```bash
-   PYTHONPATH="$H" python -m rlm_query run <globs> --root <dir> --question "<your question>" --journal .recursive-context/journal
+   PYTHONPATH="$H" python3 -m rlm_query run <globs> --root <dir> --question "<your question>" --journal .recursive-context/journal
    ```
    Use the returned `answer` + `citations`. Do not paste the corpus into your context.
 
