@@ -1,4 +1,5 @@
 from rlm_query.config import Config
+from rlm_query.bash_guard import DEFAULT_ALLOWLIST
 
 def test_defaults_and_derived():
     c = Config()
@@ -23,3 +24,20 @@ def test_from_overrides_rejects_unknown_key():
     import pytest
     with pytest.raises(ValueError):
         Config.from_overrides({"nope": 1})
+
+def test_config_explore_defaults():
+    c = Config()
+    assert c.mode == "explore"
+    assert c.explore_budget_usd == 1.0
+    assert c.effort_explore == "high"
+    assert c.explore_timeout == 300
+    assert c.bash_allowlist == DEFAULT_ALLOWLIST
+
+def test_config_explore_overrides():
+    c = Config.from_overrides({"mode": "fixed", "explore_budget_usd": 2.5})
+    assert c.mode == "fixed" and c.explore_budget_usd == 2.5
+
+def test_config_rejects_unknown_explore_key():
+    import pytest
+    with pytest.raises(ValueError):
+        Config.from_overrides({"explore_budgett": 2.0})

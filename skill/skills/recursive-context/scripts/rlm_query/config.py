@@ -1,5 +1,6 @@
 from __future__ import annotations
 from dataclasses import dataclass, fields, replace
+from .bash_guard import DEFAULT_ALLOWLIST
 
 @dataclass(frozen=True)
 class Config:
@@ -14,6 +15,11 @@ class Config:
     effort_map: str = "medium"
     effort_reduce: str = "high"
     journal_path: str = ".recursive-context/journal"
+    mode: str = "explore"                # "explore" (default) | "fixed"
+    explore_budget_usd: float = 1.0      # --max-budget-usd cap for the explore agent
+    effort_explore: str = "high"         # the agent IS the reasoning (constraint #5)
+    explore_timeout: int = 300           # seconds; explore is multi-turn
+    bash_allowlist: tuple = DEFAULT_ALLOWLIST
 
     @property
     def threshold_bytes(self) -> int:
