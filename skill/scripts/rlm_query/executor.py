@@ -7,7 +7,7 @@ from .planner import Plan
 from .reduce import MapResult, assemble_reduce_input
 from .schemas import MAP_SCHEMA, REDUCE_SCHEMA, validate
 from .model_call import run_claude
-from .errors import BadModelOutput
+from .errors import BadModelOutput, ClaudeNotFound, AuthError, ModelCallError, TransientModelError
 
 @dataclass(frozen=True)
 class ReduceResult:
@@ -22,19 +22,25 @@ class SubprocessExecutor:
         self.model_call = model_call
 
     def _one_map(self, task) -> MapResult:
+        attempts = max(1, self.config.max_attempts)
         last = "unknown"
-        for _ in range(self.config.max_retries):
+        for _ in range(attempts):
             try:
                 out = self.model_call(task.prompt, model=self.config.model,
                                       system_prompt="Extract relevant findings as JSON.",
                                       effort=self.config.effort_map, timeout=120)
+            except (ClaudeNotFound, AuthError, ModelCallError):
+                raise                                   # fatal → abort run, fail loud
+            except (TransientModelError, BadModelOutput) as exc:
+                last = f"transient: {exc}"; continue
+            try:
                 data = json.loads(out["result"])
-                ok, err = validate(data, MAP_SCHEMA)
-                if not ok:
-                    last = f"schema: {err}"; continue
-                return MapResult(task.chunk_id, True, data, None)
-            except Exception as exc:               # transient/parse/model error → retry
-                last = str(exc)
+            except (ValueError, TypeError) as exc:
+                last = f"parse: {exc}"; continue
+            ok, err = validate(data, MAP_SCHEMA)
+            if not ok:
+                last = f"schema: {err}"; continue
+            return MapResult(task.chunk_id, True, data, None)
         return MapResult(task.chunk_id, False, None, last)
 
     def execute(self, plan: Plan) -> ReduceResult:

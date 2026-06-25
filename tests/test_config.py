@@ -8,6 +8,7 @@ def test_defaults_and_derived():
     assert c.chunk_budget_tokens == 8000
     assert c.chunk_budget_chars == 32000        # 8000 * 4
     assert c.max_parallel == 5
+    assert c.max_attempts == 2
     assert c.prepass_enabled is True
     assert c.effort_map == "medium" and c.effort_reduce == "high"
     assert c.journal_path == ".recursive-context/journal"

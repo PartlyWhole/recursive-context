@@ -9,7 +9,7 @@ class Config:
     overlap_lines: int = 3               # window-fallback overlap
     prepass_enabled: bool = True
     max_parallel: int = 5                # shared-rate-pool aware
-    max_retries: int = 2                 # bounded retry for transient map failures
+    max_attempts: int = 2                # bounded retry for transient map failures
     model: str = "opus"
     effort_map: str = "medium"
     effort_reduce: str = "high"

@@ -1,8 +1,10 @@
 import json
+import pytest
 from rlm_query.config import Config
 from rlm_query.planner import build_plan
 from rlm_query.chunker import Chunk
 from rlm_query.executor import SubprocessExecutor, ReduceResult
+from rlm_query.errors import TransientModelError, AuthError, ModelCallError
 
 def _plan(question, *chunks):
     return build_plan(list(chunks), question, Config(max_parallel=2))
@@ -35,8 +37,34 @@ def test_failing_map_is_recorded_not_dropped():
             return {"result": json.dumps({"answer": "partial", "citations": [],
                     "coverage_note": "1 chunk errored"}), "usage": {}}
         calls["n"] += 1
-        raise RuntimeError("boom")              # always fails → exhausts retries
+        raise TransientModelError("boom")       # transient → retried, then gives up
 
-    res = SubprocessExecutor(Config(max_retries=2), model_call=flaky).execute(plan)
-    assert calls["n"] == 2                       # retried, then gave up
+    res = SubprocessExecutor(Config(max_attempts=2), model_call=flaky).execute(plan)
+    assert calls["n"] == 2                       # retried max_attempts times, then gave up
     assert "errored" in res.coverage_note.lower()
+
+def test_fatal_auth_error_propagates_immediately():
+    chunks = [Chunk("b#0000", "b.py", 1, 1, "y", "code")]
+    plan = _plan("q", *chunks)
+
+    def auth_fail(prompt, **kw):
+        if "PER-CHUNK FINDINGS" in prompt:
+            return {"result": json.dumps({"answer": "x", "citations": [],
+                    "coverage_note": ""}), "usage": {}}
+        raise AuthError("bad creds")            # fatal → must not be swallowed
+
+    with pytest.raises(AuthError):
+        SubprocessExecutor(Config(max_attempts=3), model_call=auth_fail).execute(plan)
+
+def test_fatal_model_call_error_propagates_immediately():
+    chunks = [Chunk("c#0000", "c.py", 1, 1, "z", "code")]
+    plan = _plan("q", *chunks)
+
+    def call_fail(prompt, **kw):
+        if "PER-CHUNK FINDINGS" in prompt:
+            return {"result": json.dumps({"answer": "x", "citations": [],
+                    "coverage_note": ""}), "usage": {}}
+        raise ModelCallError("exit 2")          # fatal → must not be swallowed
+
+    with pytest.raises(ModelCallError):
+        SubprocessExecutor(Config(max_attempts=3), model_call=call_fail).execute(plan)
