@@ -20,6 +20,8 @@ def test_build_argv_minimal_and_never_bare():
     assert "--model" in argv and "opus" in argv
     assert "--system-prompt" in argv and "SYS" in argv
     assert "--strict-mcp-config" in argv
+    assert "--effort" in argv and "medium" in argv    # the only quality dial (verified vs claude 2.1.79)
+    assert "--max-turns" not in argv           # not a valid CLI flag — must never be added
     assert "--bare" not in argv                # forbidden: would break subscription auth
 
 def test_run_claude_parses_result_json():
@@ -99,3 +101,14 @@ def test_run_claude_timeout_raises_transient_error():
     with pytest.raises(TransientModelError):
         mc.run_claude("hi", model="opus", system_prompt="s", effort="medium",
                       timeout=1, _runner=timeout_runner, _which=lambda _: "/usr/bin/claude")
+
+# Live-CLI verified: claude -p can exit 0 with an error envelope (is_error:true) → BadModelOutput
+def test_run_claude_error_envelope_raises_bad_model_output():
+    fake = lambda argv, env, timeout, **kwargs: type("R", (), {
+        "returncode": 0,
+        "stdout": '{"type":"result","subtype":"error_during_execution","is_error":true,"result":"boom"}',
+        "stderr": "",
+    })()
+    with pytest.raises(BadModelOutput):
+        mc.run_claude("hi", model="opus", system_prompt="s", effort="medium",
+                      timeout=10, _runner=fake, _which=lambda _: "/usr/bin/claude")

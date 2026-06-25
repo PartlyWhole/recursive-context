@@ -14,16 +14,16 @@ def _clean_env(src: dict | None = None) -> dict:
     return env
 
 def build_argv(prompt: str, *, model: str, system_prompt: str, effort: str) -> list[str]:
-    # NOTE: --bare is intentionally NEVER used (it falls back to API-key auth).
-    # `effort` is carried for the executor's accounting; exact CLI effort flag is pinned
-    # during integration — see plan Task 10 note.
+    # --bare is intentionally NEVER used (it falls back to API-key auth).
+    # --effort is the only quality dial (low/medium/high/max); verified against claude 2.1.79.
+    # NOTE: --max-turns is NOT a valid CLI flag (confirmed via `claude --help`) — do not add it.
     argv = [
         "claude", "-p", prompt,
         "--model", model,
         "--output-format", "json",
-        "--max-turns", "1",
         "--system-prompt", system_prompt,
         "--strict-mcp-config",
+        "--effort", effort,
     ]
     assert "--bare" not in argv, "--bare breaks subscription auth"
     return argv
@@ -47,6 +47,11 @@ def run_claude(prompt: str, *, model: str, system_prompt: str, effort: str,
         raise ModelCallError(f"claude -p failed (exit {proc.returncode}): {stderr}")
     try:
         payload = json.loads(proc.stdout)
+    except (ValueError, TypeError) as exc:
+        raise BadModelOutput(f"could not parse claude -p envelope: {exc}") from exc
+    if payload.get("is_error"):
+        raise BadModelOutput(f"claude -p returned an error result (subtype={payload.get('subtype')})")
+    try:
         return {"result": payload["result"], "usage": payload.get("usage", {})}
-    except (ValueError, KeyError, TypeError) as exc:
-        raise BadModelOutput(f"could not parse claude -p output: {exc}") from exc
+    except KeyError as exc:
+        raise BadModelOutput(f"claude -p output missing 'result': {exc}") from exc
