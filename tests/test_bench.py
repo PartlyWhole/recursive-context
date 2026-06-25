@@ -11,7 +11,8 @@ class FakeExec:
 
 def test_worked_example_reduces_orchestrator_intake(capsys):
     rc = main(["run", "module_*.py", "--root", "tests/fixtures/corpus_large",
-               "--question", "what does feature_3_7 return?", "--threshold-tokens", "50000",
+               "--question", "what does feature_3_7 return?", "--mode", "fixed",
+               "--threshold-tokens", "50000",
                "--journal", ".recursive-context/journal"],
               _executor_factory=lambda cfg: FakeExec(cfg))
     out = json.loads(capsys.readouterr().out)
