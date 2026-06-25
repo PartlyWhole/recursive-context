@@ -21,6 +21,30 @@ DEFAULT_ALLOWLIST = (
 _REJECT_SUBSTRINGS = ("$(", "`", ">", "<", "\n", "\r")  # substitution / redirection / newline-injection
 _SEPARATORS = {";", "|", "||", "&", "&&"}
 
+# Flags that turn an allowlisted read-only program into an arbitrary-exec or
+# file-write vector. The program allowlist alone is INSUFFICIENT (e.g.
+# `rg --pre <prog>` runs an arbitrary program per matched file). Denied anywhere
+# in the segment's arguments. Conservative: read-only exploration never needs these.
+_DANGER_FLAGS = {
+    "rg": ("--pre", "--pre-glob", "--hostname-bin", "--search-zip", "-z"),
+    "git": ("--ext-diff", "--textconv", "--open-files-in-pager", "-O", "--output"),
+    "tail": ("-f", "--follow"),
+}
+
+
+def _danger_flag(prog, args):
+    """Return the first danger flag found in args for prog, else None."""
+    for flag in _DANGER_FLAGS.get(prog, ()):
+        for tok in args:
+            if flag.startswith("--"):
+                if tok == flag or tok.startswith(flag + "="):
+                    return flag
+            else:  # short flag: exact, glued value (-Oxxx), or bundled (-nO)
+                if tok == flag or (tok.startswith("-") and not tok.startswith("--")
+                                   and flag[1] in tok[1:]):
+                    return flag
+    return None
+
 
 def is_allowed(command, *, corpus_root, allowlist=DEFAULT_ALLOWLIST):
     """Return (allowed: bool, reason: str). Conservative: when in doubt, deny."""
@@ -68,6 +92,9 @@ def _check_segment(seg, corpus_root, allowlist):
         key = prog
     if key not in allowlist:
         return (False, f"program not allowed: {key}")
+    bad = _danger_flag(prog, seg[1:])
+    if bad is not None:
+        return (False, f"forbidden flag for {prog}: {bad}")
     return (True, "ok")
 
 

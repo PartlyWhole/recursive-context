@@ -23,6 +23,12 @@ ALLOW = [
     "git log | head -20",      # spaced pipe
     "git log|head -20",        # glued pipe
     "grep -rn token .",
+    # Regression: legit read-only commands that must NOT be over-blocked
+    "tail -n 50 a.py",
+    "git grep -n def",
+    "rg -i auth src/",
+    "git log --format=oneline",
+    "git diff --stat",
 ]
 
 DENY = [
@@ -50,6 +56,19 @@ DENY = [
     "git log\nrm -rf .",       # LF newline = command terminator in bash
     "git log\r\nrm -rf .",     # CRLF
     "git log\rrm -rf .",       # bare CR
+    # Danger-flag cases: allowlisted programs with RCE/write/hang flags
+    "rg --pre /bin/sh foo .",      # ripgrep --pre = arbitrary program execution
+    "rg --pre=/bin/sh foo .",
+    "rg --hostname-bin /tmp/x",
+    "rg -z foo .",                 # --search-zip execs external decompressors
+    "rg --search-zip foo .",
+    "git grep -O/bin/sh def",      # open matches in arbitrary pager
+    "git grep --open-files-in-pager=/bin/sh def",
+    "git log --ext-diff",          # external diff helper
+    "git diff --textconv",         # external textconv helper
+    "git diff --output=/tmp/evil", # writes a file
+    "tail -f /dev/null",           # hangs until timeout
+    "tail --follow=name x",
 ]
 
 @pytest.mark.parametrize("cmd", ALLOW)
@@ -144,3 +163,9 @@ def test_hook_denies_when_command_is_not_a_string():
                           stdin=io.StringIO('{"tool_input": {"command": 42}}'), stderr=err)
     assert rc == 2
     assert err.getvalue()
+
+def test_rg_pre_flag_rce_denied():
+    """rg --pre <prog> runs an arbitrary program per matched file — full RCE."""
+    ok, reason = is_allowed("rg --pre /bin/sh x .", corpus_root="/repo",
+                            allowlist=DEFAULT_ALLOWLIST)
+    assert ok is False and "flag" in reason.lower()
