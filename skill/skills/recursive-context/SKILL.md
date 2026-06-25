@@ -33,6 +33,12 @@ Let `H="$CLAUDE_PLUGIN_ROOT/skills/recursive-context/scripts"` (the helper packa
    ```
    Use the returned `answer` + `citations`. Do not paste the corpus into your context.
 
+   By default this runs **`--mode explore`**: one `claude -p` agent explores the corpus
+   adaptively (read-only tools + a guarded, read-only `Bash`) and returns a small cited
+   answer. Use **`--mode fixed`** for the deterministic chunk→map→reduce instead. Explore
+   **fails loud** — on failure it returns a non-zero exit and a clear error, never a silent
+   fixed-mode fallback.
+
 ## Notes
 - This is a leaf capability the Superpowers loop *invokes*; it never takes over orchestration.
 - Threshold and chunk size are configurable and journaled for calibration (see the project's DECISIONS.md).
