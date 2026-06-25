@@ -15,6 +15,3 @@ class TransientModelError(RlmError):
 
 class ModelCallError(RlmError):
     """`claude -p` exited non-zero for a non-auth, non-transient reason."""
-
-class MapFailed(RlmError):
-    """A map call failed after retries."""

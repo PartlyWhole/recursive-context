@@ -59,7 +59,7 @@ def main(argv=None, *, _executor_factory=lambda cfg: SubprocessExecutor(cfg)) ->
               "fanout_count": len(plan.map_tasks), "orchestrator_tokens_in": answer_tokens,
               "tokens_saved_est": verdict["corpus_tokens_est"] - answer_tokens,
               "coverage_note": result.coverage_note,
-              "had_errors": bool("errored" in result.coverage_note.lower())}
+              "had_errors": bool(result.errored_chunk_ids)}
     if args.journal:
         journal_mod.append(record, args.journal)
     out = {**record, "answer": result.answer, "citations": result.citations}

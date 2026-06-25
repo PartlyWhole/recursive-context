@@ -4,7 +4,7 @@ from rlm_query.config import Config
 from rlm_query.planner import build_plan
 from rlm_query.chunker import Chunk
 from rlm_query.executor import SubprocessExecutor, ReduceResult
-from rlm_query.errors import TransientModelError, AuthError, ModelCallError
+from rlm_query.errors import TransientModelError, AuthError, ModelCallError, BadModelOutput
 
 def _plan(question, *chunks):
     return build_plan(list(chunks), question, Config(max_parallel=2))
@@ -42,6 +42,7 @@ def test_failing_map_is_recorded_not_dropped():
     res = SubprocessExecutor(Config(max_attempts=2), model_call=flaky).execute(plan)
     assert calls["n"] == 2                       # retried max_attempts times, then gave up
     assert "errored" in res.coverage_note.lower()
+    assert res.errored_chunk_ids == ["a#0000"]   # Fix B: field carries the failed id
 
 def test_fatal_auth_error_propagates_immediately():
     chunks = [Chunk("b#0000", "b.py", 1, 1, "y", "code")]
@@ -68,3 +69,42 @@ def test_fatal_model_call_error_propagates_immediately():
 
     with pytest.raises(ModelCallError):
         SubprocessExecutor(Config(max_attempts=3), model_call=call_fail).execute(plan)
+
+
+def test_reduce_non_json_every_time_raises_bad_model_output():
+    """Fix A: non-JSON from reduce → BadModelOutput, not bare JSONDecodeError."""
+    chunks = [Chunk("d#0000", "d.py", 1, 1, "stuff", "code")]
+    plan = _plan("q", *chunks)
+
+    def bad_reduce(prompt, **kw):
+        if "PER-CHUNK FINDINGS" in prompt:      # reduce call
+            return {"result": "NOT JSON AT ALL", "usage": {}}
+        # map call succeeds
+        return {"result": json.dumps({"chunk_id": "d#0000", "relevant": True,
+                "findings": [{"claim": "c", "evidence_span": "stuff"}]}), "usage": {}}
+
+    with pytest.raises(BadModelOutput, match="reduce failed"):
+        SubprocessExecutor(Config(max_attempts=2), model_call=bad_reduce).execute(plan)
+
+
+def test_reduce_transient_then_success_retries():
+    """Fix A: TransientModelError on first reduce attempt → retried, second succeeds."""
+    chunks = [Chunk("e#0000", "e.py", 1, 1, "stuff", "code")]
+    plan = _plan("q", *chunks)
+    reduce_calls = {"n": 0}
+
+    def flaky_reduce(prompt, **kw):
+        if "PER-CHUNK FINDINGS" in prompt:      # reduce call
+            reduce_calls["n"] += 1
+            if reduce_calls["n"] == 1:
+                raise TransientModelError("rate limited")
+            return {"result": json.dumps({"answer": "ok", "citations": [],
+                    "coverage_note": "all good"}), "usage": {"output_tokens": 3}}
+        # map call succeeds
+        return {"result": json.dumps({"chunk_id": "e#0000", "relevant": True,
+                "findings": [{"claim": "c", "evidence_span": "stuff"}]}), "usage": {}}
+
+    res = SubprocessExecutor(Config(max_attempts=3), model_call=flaky_reduce).execute(plan)
+    assert reduce_calls["n"] == 2               # failed once, succeeded on retry
+    assert res.answer == "ok"
+    assert res.errored_chunk_ids == []
