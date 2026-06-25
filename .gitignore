@@ -1,0 +1,16 @@
+# Runtime journals/logs — privacy rule (binding constraint #9):
+# corpus-derived logs must never be tracked or pushed. Default journal location:
+.recursive-context/
+*.journal.jsonl
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# OS / editor
+.DS_Store
+*.swp

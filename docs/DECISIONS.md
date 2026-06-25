@@ -1,0 +1,164 @@
+# recursive-context — Decision Record (evergreen)
+
+**Status:** Living document. Updated as design forks are resolved across brainstorming → planning → build.
+**Last updated:** 2026-06-24
+**What this is:** A portable RLM (Recursive Language Model) capability that ships as a companion for the
+Superpowers agent framework. It lets a Superpowers-equipped coding agent read and reason over corpora far
+larger than its context window — by treating large inputs as external data and querying them through a fixed,
+deterministic map-reduce, instead of ingesting them. This file is the single source of truth for *why* the
+design is the way it is.
+
+## How to use this document
+- Each locked decision is an entry: **Decision / Context / Options considered / Rationale / Consequences**.
+- **Binding constraints** are non-negotiable inputs from the project brief — design within them, don't relitigate.
+- **Open / queued** tracks forks not yet resolved (surfaced one at a time during brainstorming).
+- **Grounded facts & risks** captures load-bearing external facts (with sources) the design depends on;
+  re-verify the *dated* ones before relying on them.
+- Append new decisions; don't rewrite history — supersede a decision with a dated note if it changes.
+
+---
+
+## Binding constraints (from the proposal + brief)
+1. **One orchestrator.** Superpowers stays the sole control loop; recursive-context is a skill it *invokes* —
+   never a rival orchestrator, complexity classifier, or auto-takeover.
+2. **Skill + pure-Python helper.** Recursion lives in code, not nested agents (assume shallow ~2-level nesting).
+3. **Fixed-scaffold, deterministic map-reduce.** Fixed chunking / fan-out / reduce, schema-constrained returns.
+   A model-decided-decomposition escape hatch is optional at most.
+4. **Hard, configurable size threshold** gates whether it fires — mechanical, not soft model judgment.
+5. **Single model (Opus), effort as the only knob.** map = medium, reduce = high/max.
+6. **Zero compiled/native dependencies — pure Python.**
+7. **Portable install** via the Superpowers companion/manifest mechanism; avoid global-settings hook-merge
+   friction (prefer project-local + skill-internal guards). Ship via the user's fork
+   (github.com/PartlyWhole/superpowers).
+8. **Wire into plan / review / orchestrator-reads only** — not well-scoped execution leaves.
+9. **Privacy.** Over sensitive/private corpora, logs/journals default to a **git-ignored** location, never
+   tracked or pushed; journal path configurable, default safe.
+
+---
+
+## Locked decisions
+
+### D1 — Execution substrate & model-call layer: pure-Python helper + `claude -p` subprocess, behind an Executor seam
+**Decision.** The helper (`rlm-query`) is pure Python. It produces a deterministic map-reduce **Plan** and runs
+it through an **Executor** abstraction. The only MVP executor is `SubprocessExecutor`, which makes each map/reduce
+model call by shelling out to `claude -p` (Claude Code headless / print mode), riding the user's Claude
+**subscription** (no API key). `InSessionExecutor` (host-agent fan-out) is a documented, pre-architected second
+backend — **NOT built for the MVP**.
+
+**Context.** Must ride the subscription (no metered API key), be pure Python, be TDD-able, fire from any agent
+depth, and keep the corpus out of the orchestrator's context window.
+
+**Options considered.**
+- *Option 1 — in-session host-agent / `Workflow agent()` fan-out:* lowest *apparent* overhead, but it's JS not
+  Python, hard to TDD, and only reachable from a Python helper via a fragile two-phase yield/continuation protocol.
+- *Option 2 — `claude -p` subprocess:* self-contained single call, any depth, 100% Python, TDD-able, rides the
+  subscription today. **(CHOSEN as the MVP default.)**
+- *Option 3 — Anthropic SDK + API key:* **rejected** — metered API billing violates the subscription constraint.
+- *Hybrid (auto-select):* the pattern is sound (pure Plan + one Executor contract + capability-probed selection,
+  à la joblib `loky→threading`), but the in-session half carries the complexity. **Adopt the seam, default to
+  subprocess.** User chose "subprocess-only MVP + Executor seam."
+
+**Rationale.** Subprocess is the conservative, simplest path that satisfies every acceptance criterion and gives
+the cleanest corpus isolation (the whole map-reduce is one opaque Bash call; child processes are fully isolated
+from the orchestrator). The Executor seam keeps the in-session backend a drop-in for later (large-scale fan-out,
+or a re-shipped billing split) without touching the pure planner. Practitioner research verdict: *"the subprocess
+path is simpler and should be the conservative default when in doubt."*
+
+**Consequences / safeguards (mandatory).**
+- **Subscription billing:** the child env MUST scrub `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, and
+  `CLAUDE_CODE_USE_BEDROCK` / `_USE_VERTEX` / `_USE_FOUNDRY` — any of these silently routes `-p` to metered API.
+- **Reentrancy:** the child env MUST clear `CLAUDECODE`, else `claude -p` aborts ("cannot be launched inside
+  another Claude Code session").
+- **Do NOT use `--bare`** — it skips OAuth/keychain and falls back to an API key, breaking subscription billing.
+  Trim per-call overhead via targeted flags instead: replaced `--system-prompt`, restricted `--allowedTools`,
+  no MCP (`--strict-mcp-config`), `--max-turns 1`, `--model opus`, `--output-format json`.
+- **Rate limits:** the subscription is ONE shared pool; parallelism *divides* it. Bound concurrency (small
+  semaphore) and implement our own 429/529 backoff (Claude Code's is unreliable).
+- **Determinism** lives in the pure planner, not the executor.
+
+### D2 — Chunking: block-respecting greedy-pack with window fallback (Option B)
+**Decision.** A deterministic, zero-dep, content-aware chunker. Detect natural boundaries with cheap heuristics
+(blank-line gaps; top-level `def`/`class`/`function`/markdown headings; brace-depth-0; never split inside a braced
+or fenced code block) and greedily pack consecutive units up to a size budget. If a single unit exceeds the budget
+(a giant function, or a minified / no-boundary file), fall back to a fixed window *within that unit* so no chunk is
+ever oversized or arbitrarily severed.
+
+**Context.** Must be deterministic, pure Python (no tree-sitter / tiktoken / embeddings), content-aware, and
+"good enough for MVP yet no garbage on source files."
+
+**Options considered.**
+- *A — fixed line/char window + overlap:* simplest (~30 lines) but splits mid-block → risks garbage on code.
+- *B — block-respecting greedy-pack + window fallback:* ~120 lines, kind to code + prose, robust on pathological
+  inputs. **(CHOSEN.)**
+- *AST / tree-sitter (#4), semantic / embedding (#5):* out of scope for MVP (compiled deps / non-determinism).
+
+**Rationale.** Modestly more code for the exact property the MVP is graded on; the window fallback means it
+degrades to A's behavior only where heuristics can't help — no downside.
+
+**Consequences / settled defaults.**
+- **Per-file chunking** — a chunk never spans files; each carries `{chunk_id, path, start_line, end_line}` for
+  citation/journaling. A sub-budget file = one chunk.
+- **Size by char budget** (~chars/4 token estimate; a real tokenizer is a banned dep). Default target
+  **~8k tokens (~32 KB)/chunk**; configurable.
+- **Overlap** default **0** for the block-respecting path (configurable); the window-fallback uses a few lines of overlap.
+- **Pure function** (`bytes → [chunk]`): identical input+config → identical `chunk_id`s + line ranges. This is the
+  determinism property we unit-test (Q10).
+- **Grep/keyword pre-pass** sits *downstream* of chunking: filters chunks to question-relevant candidates before
+  the map fan-out (configurable; can be disabled to map-all). Main lever to keep `claude -p` call count + rate
+  pressure down.
+
+---
+
+## Settled defaults / folding-in (low-contention; from grounded research)
+- **Install / packaging (Q9):** ship as a skill dir — `skills/recursive-context/SKILL.md` + `scripts/*.py`
+  (python3 shebang, no deps) — inside the `PartlyWhole/superpowers` fork manifest. Auto-discovered, project-local
+  opt-in, no global-settings edit. (Packaging *granularity* is an OPEN fork — see below.)
+- **Schemas (Q5):** map-output `{chunk_id, relevant: bool, findings: [{claim, evidence_span}]}`; reduce-output
+  `{answer, citations: [{chunk_id, span}], coverage_note}`. Via `claude -p` the schema is enforced by
+  instruct-emit-JSON + validate + retry (CLI `-p` cannot *force* a tool call), not hard tool-forcing.
+- **Observability + privacy (Q8):** journal chunk boundaries, fan-out count, per-chunk relevance, timings to a
+  **git-ignored** path (default `.recursive-context/journal/`), configurable, never tracked/pushed.
+- **Determinism testing (Q10):** unit-test the chunker + planner as pure functions (identical boundaries + fan-out
+  plan); set temperature 0 on calls but do not assert LLM reproducibility.
+- **Escape hatch (Q7):** deferred — the RLM paper's depth-1 finding shows the fixed scaffold suffices for MVP.
+- **Effort knob (constraint #5):** map = medium, reduce = high/max; single model Opus.
+
+---
+
+## Open / queued forks
+- **Fork 3 — Threshold enforcement (Q4):** where the gate lives (skill-internal mechanical guard vs hook) and how
+  size is measured (bytes/chars vs lines vs ~token estimate) + default threshold value. *[next]*
+- **Fork 4 — Packaging granularity:** its own marketplace plugin (enable/disable independently) vs a skill bundled
+  into the Superpowers plugin (enabling Superpowers enables it).
+- Map/reduce prompt + schema details (Q5) — refine during planning.
+- Pre-pass selection policy (keyword vs always-map-all; relevance scoring) — refine during planning.
+
+---
+
+## Grounded facts & risks (re-verify *dated* items)
+- **Billing (as of 2026-06-24):** the announced 2026-06-15 move of headless/SDK usage to a separate API-rate
+  credit pool was **paused before taking effect** (support.claude.com art. 15036540 — "nothing has changed").
+  So `claude -p` and in-session subagents both ride the subscription *today*. In-session subagents were never in
+  scope for the split → the **durable** subscription path if Anthropic re-ships a revised version (they've
+  signaled they will). Re-verify before relying.
+- **Auth precedence footgun:** a stray `ANTHROPIC_API_KEY` silently bills the API in `-p` mode (documented
+  ~$1,800 surprise bill). Hence the env-scrub safeguard in D1.
+- **CLAUDECODE reentrancy:** `claude -p` aborts inside another Claude session unless `CLAUDECODE` is cleared
+  (claude-agent-sdk-python #573).
+- **`--bare` vs subscription:** `--bare` skips OAuth/keychain → API key only. Incompatible with subscription billing.
+- **Shared rate pool:** one org = one RPM/TPM pool; 429s observed at ~3 parallel sessions / ~65% of weekly cap;
+  529 "Overloaded" hard-fails with no backoff. Bound concurrency + own retry.
+- **Nesting:** Claude Code ≥ v2.1.172 lets subagents spawn subagents down to depth 5 (relevant only to the
+  deferred in-session executor).
+
+---
+
+## References
+- Proposal: `recursive-context-proposal.md`; Handoff: `recursive-context-handoff.md` (held by the user).
+- RLM: arXiv:2512.24601 (Zhang, Kraska, Khattab; MIT CSAIL); alexzhang13.github.io/blog/2025/rlm/.
+- `rand/rlm-claude-code` (primitive designs to harvest — deferred-op pattern, map_reduce, find_relevant);
+  `Tenobrus/claude-rlm` (minimal subprocess fan-out: tmux slot pool, env-propagated config).
+- Superpowers: `obra/superpowers`; fork `github.com/PartlyWhole/superpowers` (marketplace + plugin, `source "."`).
+- Billing/auth: code.claude.com/docs/en/authentication; support.claude.com art. 15036540, 11145838.
+- Hybrid pattern lineage: joblib `loky→threading` fallback; litellm fallback chains; LangChain
+  `Runnable`/`RemoteRunnable` interface parity; MCP capability negotiation.
