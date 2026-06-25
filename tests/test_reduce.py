@@ -1,5 +1,15 @@
 from rlm_query.reduce import MapResult, assemble_reduce_input
 
+
+# --- Fix E: empty-findings sentinel ---
+def test_all_irrelevant_results_produce_none_sentinel():
+    results = [
+        MapResult("a#0000", True, {"chunk_id": "a#0000", "relevant": False, "findings": []}, None),
+        MapResult("a#0001", True, {"chunk_id": "a#0001", "relevant": False, "findings": []}, None),
+    ]
+    text = assemble_reduce_input(results)
+    assert "(none)" in text, "all-irrelevant output must contain explicit '(none)' sentinel"
+
 def test_assembly_is_ordered_by_chunk_id_and_includes_findings():
     results = [
         MapResult("a#0001", True, {"chunk_id": "a#0001", "relevant": True,
@@ -17,5 +27,5 @@ def test_assembly_notes_errored_chunks_and_skips_irrelevant():
         MapResult("a#0001", True, {"chunk_id": "a#0001", "relevant": False, "findings": []}, None),
     ]
     text = assemble_reduce_input(results)
-    assert "a#0000" in text and "ERROR" in text
-    assert "no relevant findings" in text.lower() or "a#0001" not in text
+    assert "a#0000" in text and "ERROR" in text   # errored chunk present and labelled
+    assert "a#0001" not in text                    # irrelevant chunk is omitted entirely

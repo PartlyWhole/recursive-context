@@ -19,4 +19,8 @@ def assemble_reduce_input(results: list[MapResult]) -> str:
             continue
         for f in findings:
             lines.append(f"- [{r.chunk_id}] {f.get('claim','')} (evidence: {f.get('evidence_span','')})")
+    # Fix E: if nothing was appended beyond the header, add an explicit sentinel
+    # so the reduce model and any downstream journal see an unambiguous empty marker.
+    if len(lines) == 1:
+        lines.append("(none)")
     return "\n".join(lines)

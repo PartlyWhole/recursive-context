@@ -7,6 +7,8 @@ _STOP = {"the", "a", "an", "of", "to", "and", "or", "is", "are", "do", "does",
          "how", "what", "why", "in", "on", "for", "with", "this", "that"}
 
 def keywords(question: str) -> set[str]:
+    # Tokenization is ASCII-only ([a-z0-9_]); non-ASCII queries produce no tokens
+    # and fall back to map-all (the `if not kws` guard in select()).
     toks = re.findall(r"[a-z0-9_]+", question.lower())
     return {t for t in toks if len(t) > 3 and t not in _STOP}
 
