@@ -107,6 +107,30 @@ degrades to A's behavior only where heuristics can't help — no downside.
   the map fan-out (configurable; can be disabled to map-all). Main lever to keep `claude -p` call count + rate
   pressure down.
 
+### D3 — Threshold gate: mechanical corpus-size byte-gate, default ~50k tokens (provisional), configurable
+**Decision.** A mechanical, skill-driven, **project-local** gate — no global hook (constraints #4 + #7). Before
+reading a corpus, the orchestrator runs the helper's cheap `--measure` mode on the **resolved corpus**; it returns
+total size + an over/under verdict. `size > threshold` → invoke the RLM helper; `size ≤ threshold` → `Read` normally.
+
+**Measurement.** Total **bytes** of the resolved corpus, summed across every file a glob matches (`os.path.getsize`).
+The threshold is *expressed/configured* in estimated tokens (`~chars/4`) for intuitive units. It is **not** the
+orchestrator's live context usage, and **not** the chunk size — it's "how big is the thing I'm asked to ingest this time."
+
+**Default.** **~50k tokens (~200 KB) — PROVISIONAL**, configurable. Chosen conservative on a 1M window: comfortably
+below the empirical rot-onset zone (~132k tokens, per the RLM data) with headroom for co-resident session context,
+while still reading any genuinely moderate file directly. (~75k is defensible if biasing toward fewer fan-outs;
+~100k is the upper bound, not the default.)
+
+**Rationale.** A 1M window raises *when* fanning-out beats reading-directly but does not abolish it — rot hits well
+below 1M and the orchestrator's budget is shared across a long, multi-stream session. The configurable hard
+threshold is exactly the dial that adapts the tool to context capacity.
+
+**Consequences.**
+- The default is **provisional pending calibration** — see "Calibration & measurement" below.
+- At ~50k the worked-example demo needs a genuinely large / multi-file corpus; `index.html` (~30k) correctly does *not* fire.
+- Errors are asymmetric (too-high → silent rot; too-low → visible overhead); the default leans slightly toward
+  firing, matching the anti-rot mission.
+
 ---
 
 ## Settled defaults / folding-in (low-contention; from grounded research)
@@ -125,11 +149,42 @@ degrades to A's behavior only where heuristics can't help — no downside.
 
 ---
 
+## Calibration & measurement (provisional defaults — track and tune)
+Two defaults are deliberately **provisional** and must be validated from real runs, not set-and-forget: the
+**threshold** (D3, ~50k tokens) and the **chunk size** (D2, ~8–16k tokens). To make "remember to test/measure/track"
+a *designed feature* rather than a sticky note, calibration is wired into three in-repo layers:
+
+**1. Measure — the journal records calibration signals on every invocation** (extends Q8 observability; written to
+the git-ignored journal path, constraint #9). Per run:
+- `corpus_bytes`, `corpus_tokens_est`
+- `threshold_in_effect`, `fired` (bool) — **including near-threshold *no-fire* decisions**, so the distribution of
+  corpus sizes vs. the gate is visible over time (the data needed to know whether the threshold is set right)
+- if fired: `chunk_count`, `prepass_survivors`, `fanout_count`, per-stage `timings`
+- `orchestrator_tokens_in` (size of the small answer returned) and `tokens_saved_est`
+  (= `corpus_tokens_est − orchestrator_tokens_in`) — the MVP's "reduced orchestrator token intake" number, captured automatically
+
+**2. Test — repeatable checks in the suite:**
+- determinism: chunker + planner as pure functions (identical boundaries + fan-out plan for identical input+config)
+- a **token-intake-reduction benchmark** on a fixture corpus that emits `tokens_saved_est` — the MVP acceptance
+  criterion encoded as a standing test
+- `rlm-query --measure <corpus>` CLI mode for ad-hoc probing of any corpus (size + fire/no-fire) without running the fan-out
+
+**3. Track — the tuning loop lives in this evergreen doc.** Record threshold/chunk-size revisions *here* with a
+dated rationale, so the history (and *why* each value moved) is durable and version-controlled.
+
+> **Tuning loop:** set provisional default → exercise on real corpora → inspect journal (`tokens_saved_est`,
+> `fired` distribution, per-chunk relevance) → revise the default in D2/D3 with date + reason.
+
+**Calibration log:**
+- 2026-06-24 — initial provisional defaults set: threshold ~50k tokens (D3), chunk size ~8k tokens (D2). No
+  real-run data yet; revisit after the first end-to-end runs.
+
+---
+
 ## Open / queued forks
-- **Fork 3 — Threshold enforcement (Q4):** where the gate lives (skill-internal mechanical guard vs hook) and how
-  size is measured (bytes/chars vs lines vs ~token estimate) + default threshold value. *[next]*
+- ✅ **Fork 3 — Threshold enforcement (Q4):** RESOLVED → **D3** (mechanical ~50k-token corpus byte-gate; provisional + tracked via Calibration).
 - **Fork 4 — Packaging granularity:** its own marketplace plugin (enable/disable independently) vs a skill bundled
-  into the Superpowers plugin (enabling Superpowers enables it).
+  into the Superpowers plugin (enabling Superpowers enables it). *[next]*
 - Map/reduce prompt + schema details (Q5) — refine during planning.
 - Pre-pass selection policy (keyword vs always-map-all; relevance scoring) — refine during planning.
 
