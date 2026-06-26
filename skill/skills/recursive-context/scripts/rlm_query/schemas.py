@@ -11,6 +11,11 @@ REDUCE_SCHEMA = {
     "citations": ("list", {"chunk_id": str, "span": str}),
     "coverage_note": str,
 }
+EXPLORE_SCHEMA = {
+    "answer": str,
+    "citations": ("list", {"file": str, "span": str}),
+    "coverage_note": str,
+}
 
 def _check(obj, schema, path=""):
     if not isinstance(obj, dict):

@@ -8,3 +8,4 @@ def test_skill_md_has_frontmatter_and_invocation():
     assert "python3 -m rlm_query measure" in text
     assert "python3 -m rlm_query run" in text
     assert "CLAUDE_PLUGIN_ROOT" in text
+    assert "--mode" in text

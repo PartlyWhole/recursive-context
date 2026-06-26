@@ -112,3 +112,23 @@ def test_run_claude_error_envelope_raises_bad_model_output():
     with pytest.raises(BadModelOutput):
         mc.run_claude("hi", model="opus", system_prompt="s", effort="medium",
                       timeout=10, _runner=fake, _which=lambda _: "/usr/bin/claude")
+
+
+def test_parse_envelope_returns_turns_and_cost():
+    out = mc._parse_envelope(
+        '{"result":"hi","usage":{"output_tokens":3},"num_turns":4,"total_cost_usd":0.05}')
+    assert out["result"] == "hi"
+    assert out["usage"] == {"output_tokens": 3}
+    assert out["num_turns"] == 4
+    assert out["total_cost_usd"] == 0.05
+
+def test_parse_envelope_error_result_raises():
+    with pytest.raises(BadModelOutput):
+        mc._parse_envelope('{"is_error": true, "subtype": "x", "result": "boom"}')
+
+def test_raise_for_returncode_zero_is_noop():
+    assert mc._raise_for_returncode(0, "") is None
+
+def test_raise_for_returncode_auth():
+    with pytest.raises(AuthError):
+        mc._raise_for_returncode(1, "unauthorized — please log in")

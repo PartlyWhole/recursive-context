@@ -150,6 +150,23 @@ project without inheriting baggage) and keeps a threshold-gated tool from being 
 - Install UX: a downstream project adds the fork marketplace and installs the `recursive-context` plugin
   specifically (project-local opt-in).
 
+### D5 — Model-decided "explore" executor as the default (RLM-faithful); fixed scaffold kept as `--mode fixed`
+**Decision.** Add an `ExploreExecutor` and make it the **default**: over an over-threshold corpus, spawn one
+read-only-plus-guarded-Bash `claude -p` agent that explores adaptively (its own grep/read/follow) and returns a small
+cited answer. The fixed map-reduce (D1/D2) becomes the explicit `--mode fixed` deterministic alternative. Explore
+**fails loud** — no silent fallback to fixed.
+**Context.** The MVP's fixed scaffold captures orchestrator-context-hygiene but NOT RLM's source of power — the paper's
+decomposition is *model-decided*, and for code (sparse, cross-referential) adaptive grep/read beats uniform chunking.
+The proposal explicitly reserved a model-decided "escape hatch" (Q7).
+**Sub-decisions.**
+- *D5a — tool scope:* `Read`/`Grep`/`Glob` + `Bash` restricted to a read-only allowlist enforced by an injected
+  `PreToolUse` hook guard — verified the *only* mechanism that restricts Bash headlessly (`--allowedTools` does NOT
+  sandbox Bash in `-p`). The guard decomposes commands and validates each sub-command (security-sensitive crux).
+- *D5b — mode default + fallback:* explore default, `--mode fixed` explicit alternative, fail-loud (a silently-worse
+  answer poisons a planning loop).
+**Consequences.** Explore is non-deterministic by design (tested on *contract*, not reproducibility). Full design:
+`docs/superpowers/specs/2026-06-25-explore-executor-design.md`. Build on branch `feat/explore-executor`.
+
 ---
 
 ## Settled defaults / folding-in (low-contention; from grounded research)
@@ -226,6 +243,13 @@ dated rationale, so the history (and *why* each value moved) is durable and vers
   529 "Overloaded" hard-fails with no backoff. Bound concurrency + own retry.
 - **Nesting:** Claude Code ≥ v2.1.172 lets subagents spawn subagents down to depth 5 (relevant only to the
   deferred in-session executor).
+- **`claude -p` flags (verified 2026-06-25, CLI 2.1.79):** `--effort low|medium|high|max` is the real effort knob;
+  **`--max-turns` does NOT exist** (was removed from the seam). Envelope (`--output-format json`) keys: `result`
+  (str = model answer), `usage.output_tokens`, `is_error` (can be true on exit 0 — treat as failure), `num_turns`,
+  `total_cost_usd`, `permission_denials`.
+- **`--allowedTools` does NOT sandbox Bash in `-p` mode** (the cwd is *trusted*) — verified `whoami`/`rm -rf` ran
+  anyway. The only headless enforcement of a Bash allowlist is a **`PreToolUse` hook** injected via `--settings`
+  (guard exits 0=allow / 2=deny, blocks the command, run continues). Basis for D5a.
 
 ---
 
